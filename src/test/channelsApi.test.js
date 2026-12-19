@@ -5,6 +5,8 @@ import {
   checkHealth,
   DEFAULT_API_BASE_URL,
   fetchChannels,
+  fetchSportEventDetail,
+  fetchSportEvents,
   normalizeBaseUrl,
   reportChannel,
 } from '../api/channelsApi'
@@ -70,5 +72,35 @@ describe('channelsApi', () => {
     expect(fetchMock.mock.calls[0][1].method).toBe('POST')
 
     await expect(checkHealth('/api')).rejects.toThrow(ApiError)
+  })
+
+  it('fetches sport events with filters and event detail', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ count: 1, next: null, results: [{ id: 10 }] }), {
+          status: 200,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: 10, channels: [{ id: 2 }, { id: 3 }] }), {
+          status: 200,
+        }),
+      )
+
+    const list = await fetchSportEvents('/api', {
+      sport: 'Soccer',
+      status: 'live',
+      search: 'Real Madrid',
+    })
+    expect(list.count).toBe(1)
+    expect(fetchMock.mock.calls[0][0]).toContain('/api/sports/?')
+    expect(fetchMock.mock.calls[0][0]).toContain('sport=Soccer')
+    expect(fetchMock.mock.calls[0][0]).toContain('status=live')
+    expect(fetchMock.mock.calls[0][0]).toContain('search=Real+Madrid')
+
+    const detail = await fetchSportEventDetail('/api', 10)
+    expect(detail.channels).toHaveLength(2)
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/sports/10/')
   })
 })

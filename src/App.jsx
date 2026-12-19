@@ -1,19 +1,23 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 
 import {
   DEFAULT_API_BASE_URL,
+  fetchSportEventDetail,
   normalizeBaseUrl,
   reportChannel,
 } from './api/channelsApi'
 import { CategoryBar } from './components/CategoryBar'
 import { ChannelGrid } from './components/ChannelGrid'
+import { EventChannelsDialog } from './components/EventChannelsDialog'
 import { LivePlayer } from './components/LivePlayer'
 import { Navbar } from './components/Navbar'
 import { ReportStreamDialog } from './components/ReportStreamDialog'
 import { ServerSettingsDialog } from './components/ServerSettingsDialog'
+import { SportsSection } from './components/SportsSection'
 import { useChannelsCatalog } from './hooks/useChannelsCatalog'
 import { useFavorites } from './hooks/useFavorites'
+import { useSportsEvents } from './hooks/useSportsEvents'
 
 const SERVER_URL_STORAGE_KEY = 'livetv_api_base_url_v1'
 
@@ -30,12 +34,21 @@ export default function App() {
   const [baseUrl, setBaseUrl] = useState(loadInitialBaseUrl)
   const [activeView, setActiveView] = useState('browse')
   const [activeChannel, setActiveChannel] = useState(null)
+  const [activeEventContext, setActiveEventContext] = useState(null)
   const [reportedIds, setReportedIds] = useState(() => new Set())
   const [statusMessage, setStatusMessage] = useState('')
   const [isReportOpen, setIsReportOpen] = useState(false)
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
 
+  const [eventDialogOpen, setEventDialogOpen] = useState(false)
+  const [selectedEventSummary, setSelectedEventSummary] = useState(null)
+  const [selectedEventDetail, setSelectedEventDetail] = useState(null)
+  const [isEventDetailLoading, setIsEventDetailLoading] = useState(false)
+  const [eventDetailError, setEventDetailError] = useState(null)
+  const eventAbortRef = useRef(null)
+
   const catalog = useChannelsCatalog(baseUrl)
+  const sportsCatalog = useSportsEvents(baseUrl)
   const {
     favorites,
     favoriteIds,
@@ -62,7 +75,56 @@ export default function App() {
 
   const handleSelectChannel = (channel) => {
     setActiveChannel(channel)
+    setActiveEventContext(null)
     window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const openEventChannelPicker = async (event) => {
+    eventAbortRef.current?.abort()
+    const controller = new AbortController()
+    eventAbortRef.current = controller
+
+    setSelectedEventSummary(event)
+    setSelectedEventDetail(null)
+    setEventDetailError(null)
+    setIsEventDetailLoading(true)
+    setEventDialogOpen(true)
+
+    try {
+      const detail = await fetchSportEventDetail(
+        baseUrl,
+        event.id,
+        controller.signal,
+      )
+      if (!controller.signal.aborted) {
+        setSelectedEventDetail(detail)
+        setIsEventDetailLoading(false)
+      }
+    } catch (err) {
+      if (!controller.signal.aborted && err?.name !== 'AbortError') {
+        setEventDetailError(err?.message || 'Could not load event channels.')
+        setIsEventDetailLoading(false)
+      }
+    }
+  }
+
+  const handleSelectEventChannel = (channel, eventInfo, channels) => {
+    setActiveChannel(channel)
+    setActiveEventContext({ event: eventInfo, channels })
+    setEventDialogOpen(false)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const handleSwitchEventChannel = () => {
+    if (!activeEventContext?.event) return
+    setSelectedEventSummary(activeEventContext.event)
+    setSelectedEventDetail({
+      ...activeEventContext.event,
+      channels: activeEventContext.channels,
+    })
+    setEventDetailError(null)
+    setIsEventDetailLoading(false)
+    setEventDialogOpen(true)
   }
 
   const handleSubmitReport = async (channelId, payload) => {
@@ -72,6 +134,13 @@ export default function App() {
     if (!result.is_online) {
       catalog.removeChannelIfOffline(channelId)
       markFavoriteOffline(channelId)
+      setActiveEventContext((prev) => {
+        if (!prev) return null
+        return {
+          ...prev,
+          channels: prev.channels.filter((ch) => ch.id !== channelId),
+        }
+      })
     }
 
     setStatusMessage(
@@ -88,9 +157,6 @@ export default function App() {
       setStatusMessage('Could not refresh favorite channel statuses.')
     }
   }
-
-  const displayedChannels =
-    activeView === 'favorites' ? favorites : catalog.channels
 
   const hasActiveFilters = Boolean(
     catalog.selectedCategory || catalog.selectedCountry || catalog.searchInput,
@@ -135,15 +201,21 @@ export default function App() {
           <LivePlayer
             key={activeChannel.id}
             channel={activeChannel}
+            eventTitle={activeEventContext?.event?.title || ''}
+            eventChannelsCount={activeEventContext?.channels?.length || 0}
             isFavorite={favoriteIds.has(activeChannel.id)}
             hasReported={reportedIds.has(activeChannel.id)}
             onToggleFavorite={toggleFavorite}
             onOpenReport={() => setIsReportOpen(true)}
-            onClose={() => setActiveChannel(null)}
+            onSwitchEventChannel={handleSwitchEventChannel}
+            onClose={() => {
+              setActiveChannel(null)
+              setActiveEventContext(null)
+            }}
           />
         )}
 
-        {activeView === 'browse' ? (
+        {activeView === 'browse' && (
           <section aria-labelledby="browse-heading" className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -190,7 +262,7 @@ export default function App() {
             />
 
             <ChannelGrid
-              channels={displayedChannels}
+              channels={catalog.channels}
               selectedChannelId={activeChannel?.id ?? null}
               favoriteIds={favoriteIds}
               isLoading={catalog.isLoading}
@@ -210,7 +282,31 @@ export default function App() {
               onOpenServerSettings={() => setIsSettingsOpen(true)}
             />
           </section>
-        ) : (
+        )}
+
+        {activeView === 'sports' && (
+          <SportsSection
+            sports={sportsCatalog.sports}
+            selectedSport={sportsCatalog.selectedSport}
+            onSelectSport={sportsCatalog.setSelectedSport}
+            selectedStatus={sportsCatalog.selectedStatus}
+            onSelectStatus={sportsCatalog.setSelectedStatus}
+            searchInput={sportsCatalog.searchInput}
+            onSearchChange={sportsCatalog.setSearchInput}
+            events={sportsCatalog.events}
+            totalCount={sportsCatalog.totalCount}
+            isLoading={sportsCatalog.isLoading}
+            isLoadingMore={sportsCatalog.isLoadingMore}
+            hasMore={sportsCatalog.hasMore}
+            error={sportsCatalog.error}
+            onSelectEvent={openEventChannelPicker}
+            onLoadMore={sportsCatalog.loadMore}
+            onReload={sportsCatalog.reload}
+            onClearFilters={sportsCatalog.clearFilters}
+          />
+        )}
+
+        {activeView === 'favorites' && (
           <section aria-labelledby="favorites-heading" className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -244,7 +340,7 @@ export default function App() {
             </div>
 
             <ChannelGrid
-              channels={displayedChannels}
+              channels={favorites}
               selectedChannelId={activeChannel?.id ?? null}
               favoriteIds={favoriteIds}
               isLoading={false}
@@ -261,6 +357,25 @@ export default function App() {
           </section>
         )}
       </main>
+
+      <EventChannelsDialog
+        open={eventDialogOpen}
+        eventSummary={selectedEventSummary}
+        eventDetail={selectedEventDetail}
+        isLoading={isEventDetailLoading}
+        error={eventDetailError}
+        activeChannelId={activeChannel?.id ?? null}
+        favoriteIds={favoriteIds}
+        onRetry={() =>
+          selectedEventSummary && openEventChannelPicker(selectedEventSummary)
+        }
+        onSelectChannel={handleSelectEventChannel}
+        onToggleFavorite={toggleFavorite}
+        onClose={() => {
+          eventAbortRef.current?.abort()
+          setEventDialogOpen(false)
+        }}
+      />
 
       <ReportStreamDialog
         open={isReportOpen}

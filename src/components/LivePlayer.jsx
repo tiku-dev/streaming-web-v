@@ -10,6 +10,7 @@ import {
   Play,
   RefreshCw,
   SignalZero,
+  Tv,
   Volume2,
   VolumeX,
   X,
@@ -21,10 +22,13 @@ import {
  */
 export function LivePlayer({
   channel,
+  eventTitle = '',
+  eventChannelsCount = 0,
   isFavorite,
   hasReported,
   onToggleFavorite,
   onOpenReport,
+  onSwitchEventChannel,
   onClose,
 }) {
   const containerRef = useRef(null)
@@ -301,10 +305,20 @@ export function LivePlayer({
               {errorMessage}
             </p>
             <div className="mt-4 flex flex-wrap justify-center gap-2.5">
+              {eventChannelsCount > 1 && onSwitchEventChannel && (
+                <button
+                  type="button"
+                  onClick={onSwitchEventChannel}
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 text-xs font-semibold text-white hover:bg-accent-hover sm:text-sm"
+                >
+                  <Tv className="h-4 w-4" aria-hidden="true" />
+                  Switch Channel ({eventChannelsCount})
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleRetry}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 text-xs font-semibold text-white hover:bg-accent-hover sm:text-sm"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-surface px-3.5 py-2 text-xs font-semibold text-text-primary hover:bg-surface-elevated sm:text-sm"
               >
                 <RefreshCw className="h-4 w-4" aria-hidden="true" />
                 Retry Stream
@@ -400,6 +414,11 @@ export function LivePlayer({
           <span className="truncate text-sm font-semibold text-text-primary">
             {channel.name}
           </span>
+          {eventTitle && (
+            <span className="rounded-md bg-accent/15 px-2 py-0.5 text-xs font-semibold text-red-400">
+              {eventTitle}
+            </span>
+          )}
           {channel.category?.name && (
             <span className="rounded-md bg-surface-elevated px-2 py-0.5 text-xs font-medium text-text-secondary">
               {channel.category.name}
@@ -418,6 +437,16 @@ export function LivePlayer({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {eventChannelsCount > 1 && onSwitchEventChannel && (
+            <button
+              type="button"
+              onClick={onSwitchEventChannel}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:bg-accent-hover sm:text-sm"
+            >
+              <Tv className="h-4 w-4" aria-hidden="true" />
+              Switch Channel ({eventChannelsCount})
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onToggleFavorite(channel)}

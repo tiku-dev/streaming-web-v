@@ -146,3 +146,40 @@ export function reportChannel(
     body: { reason, details },
   })
 }
+
+export async function fetchSportsFilters(baseUrl, signal) {
+  const data = await requestJson(baseUrl, '/sports/filters/', { signal })
+  return {
+    sports: Array.isArray(data?.sports) ? data.sports : [],
+    leagues: Array.isArray(data?.leagues) ? data.leagues : [],
+  }
+}
+
+export function fetchSportEvents(
+  baseUrl,
+  { page = 1, pageSize = 30, sport, league, status, search } = {},
+  signal,
+) {
+  const params = new URLSearchParams({
+    page: String(page),
+    page_size: String(pageSize),
+  })
+  if (sport) {
+    params.set('sport', sport)
+  }
+  if (league) {
+    params.set('league', league)
+  }
+  if (status) {
+    params.set('status', status)
+  }
+  if (search && search.trim()) {
+    params.set('search', search.trim())
+  }
+  return requestJson(baseUrl, `/sports/?${params.toString()}`, { signal })
+}
+
+export function fetchSportEventDetail(baseUrl, eventId, signal) {
+  return requestJson(baseUrl, `/sports/${eventId}/`, { signal })
+}
+

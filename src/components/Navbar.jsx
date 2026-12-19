@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import { Heart, Radio, Search, Server, Tv, X } from 'lucide-react'
+import { Heart, Radio, Search, Server, Trophy, Tv, X } from 'lucide-react'
 
 export function Navbar({
   activeView,
@@ -48,6 +48,20 @@ export function Navbar({
           >
             <Tv className="h-4 w-4" aria-hidden="true" />
             Browse
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onSelectView('sports')}
+            aria-current={activeView === 'sports' ? 'page' : undefined}
+            className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+              activeView === 'sports'
+                ? 'bg-accent text-white'
+                : 'text-text-secondary hover:bg-surface-elevated hover:text-text-primary'
+            }`}
+          >
+            <Trophy className="h-4 w-4" aria-hidden="true" />
+            Sports
           </button>
 
           <button
