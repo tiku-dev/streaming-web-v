@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Heart, Play, RefreshCw, Tv } from 'lucide-react'
+import { Clock, Heart, Play, RefreshCw, Tv } from 'lucide-react'
 
 import { ModalDialog } from './ModalDialog'
 
@@ -40,7 +40,8 @@ export function EventChannelsDialog({
   onClose,
 }) {
   const eventInfo = eventDetail || eventSummary
-  const channels = eventDetail?.channels || []
+  const isLive = eventInfo?.status === 'live'
+  const channels = isLive ? eventDetail?.channels || [] : []
 
   return (
     <ModalDialog
@@ -114,27 +115,41 @@ export function EventChannelsDialog({
           </div>
         )}
 
-        {!isLoading && !error && channels.length === 0 && (
+        {!isLoading && !error && !isLive && (
           <div className="rounded-xl border border-border bg-bg/60 p-6 text-center">
-            <Tv className="mx-auto h-8 w-8 text-text-secondary" aria-hidden="true" />
+            <Clock className="mx-auto h-8 w-8 text-text-secondary" aria-hidden="true" />
             <p className="mt-2 text-sm font-semibold text-text-primary">
-              No online channels available right now
+              Broadcast has not started yet
             </p>
             <p className="mt-1 text-xs text-text-secondary">
-              Sync sports channels on the Django backend or attach channels to
-              this match in Django Admin.
+              Streaming channels only appear once this match goes live.
             </p>
           </div>
         )}
 
-        {!isLoading && !error && channels.length > 0 && (
+        {!isLoading && !error && isLive && channels.length === 0 && (
+          <div className="rounded-xl border border-border bg-bg/60 p-6 text-center">
+            <Tv className="mx-auto h-8 w-8 text-text-secondary" aria-hidden="true" />
+            <p className="mt-2 text-sm font-semibold text-text-primary">
+              No verified live streams available for this match
+            </p>
+            <p className="mt-1 text-xs text-text-secondary">
+              Unrelated channels are hidden. Configure an external event stream
+              feed, import an event M3U, or attach exact broadcaster channels in
+              Django Admin.
+            </p>
+          </div>
+        )}
+
+        {!isLoading && !error && isLive && channels.length > 0 && (
           <div className="space-y-2">
             <p className="text-xs font-semibold uppercase tracking-wide text-text-secondary">
-              Choose a channel to watch ({channels.length})
+              Choose a stream to watch ({channels.length})
             </p>
             <ul className="space-y-2">
               {channels.map((ch) => {
-                const isFav = favoriteIds.has(ch.id)
+                const canFavorite = ch.can_favorite !== false
+                const isFav = canFavorite && favoriteIds.has(ch.id)
                 const isPlaying = activeChannelId === ch.id
                 return (
                   <li
@@ -156,17 +171,16 @@ export function EventChannelsDialog({
                           {ch.name}
                         </p>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                              ch.match_source === 'linked'
-                                ? 'bg-emerald-500/15 text-emerald-300'
-                                : 'bg-surface-elevated text-text-secondary'
-                            }`}
-                          >
-                            {ch.match_source === 'linked'
-                              ? 'Matched Broadcast'
-                              : 'Sports Channel'}
+                          <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                            {ch.match_source === 'event_stream'
+                              ? 'Match Stream'
+                              : 'Live Broadcaster'}
                           </span>
+                          {ch.quality && (
+                            <span className="rounded bg-surface-elevated px-1.5 py-0.5 text-[10px] font-medium text-text-secondary">
+                              {ch.quality}
+                            </span>
+                          )}
                           {ch.country && (
                             <span className="rounded bg-surface-elevated px-1.5 py-0.5 text-[10px] font-medium text-text-secondary">
                               {ch.country}
@@ -180,26 +194,28 @@ export function EventChannelsDialog({
                       </span>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => onToggleFavorite(ch)}
-                      aria-pressed={isFav}
-                      aria-label={
-                        isFav
-                          ? `Remove ${ch.name} from favorites`
-                          : `Add ${ch.name} to favorites`
-                      }
-                      className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors ${
-                        isFav
-                          ? 'bg-accent/15 text-accent'
-                          : 'text-text-secondary hover:bg-surface-elevated hover:text-text-primary'
-                      }`}
-                    >
-                      <Heart
-                        className={`h-4 w-4 ${isFav ? 'fill-current' : ''}`}
-                        aria-hidden="true"
-                      />
-                    </button>
+                    {canFavorite && (
+                      <button
+                        type="button"
+                        onClick={() => onToggleFavorite(ch)}
+                        aria-pressed={isFav}
+                        aria-label={
+                          isFav
+                            ? `Remove ${ch.name} from favorites`
+                            : `Add ${ch.name} to favorites`
+                        }
+                        className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                          isFav
+                            ? 'bg-accent/15 text-accent'
+                            : 'text-text-secondary hover:bg-surface-elevated hover:text-text-primary'
+                        }`}
+                      >
+                        <Heart
+                          className={`h-4 w-4 ${isFav ? 'fill-current' : ''}`}
+                          aria-hidden="true"
+                        />
+                      </button>
+                    )}
                   </li>
                 )
               })}

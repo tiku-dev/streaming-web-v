@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { RefreshCw, Search, Trophy, Tv, WifiOff, X } from 'lucide-react'
+import { Clock, RefreshCw, Search, Trophy, Tv, WifiOff, X } from 'lucide-react'
 
 function TeamBadge({ logoUrl, name }) {
   const [failedUrl, setFailedUrl] = useState(null)
@@ -34,18 +34,47 @@ function formatStartTime(isoString) {
   if (!isoString) return ''
   const date = new Date(isoString)
   if (Number.isNaN(date.getTime())) return ''
-  return date.toLocaleString(undefined, {
+
+  const diffMs = date.getTime() - Date.now()
+  if (diffMs > 0 && diffMs < 24 * 60 * 60 * 1000) {
+    const totalMins = Math.max(1, Math.round(diffMs / 60000))
+    const hours = Math.floor(totalMins / 60)
+    const mins = totalMins % 60
+    const timePart = new Intl.DateTimeFormat(undefined, {
+      hour: 'numeric',
+      minute: '2-digit',
+    }).format(date)
+    if (hours > 0) {
+      return `In ${hours}h ${mins}m (${timePart})`
+    }
+    return `In ${mins}m (${timePart})`
+  }
+
+  return new Intl.DateTimeFormat(undefined, {
     month: 'short',
     day: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
-  })
+  }).format(date)
+}
+
+function formatSyncedTime(isoString) {
+  if (!isoString) return ''
+  const date = new Date(isoString)
+  if (Number.isNaN(date.getTime())) return ''
+  return new Intl.DateTimeFormat(undefined, {
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(date)
 }
 
 export function SportsSection({
   sports,
+  leagues = [],
   selectedSport,
   onSelectSport,
+  selectedLeague = '',
+  onSelectLeague,
   selectedStatus,
   onSelectStatus,
   searchInput,
@@ -54,30 +83,48 @@ export function SportsSection({
   totalCount,
   isLoading,
   isLoadingMore,
+  isRefreshingSync = false,
+  lastSyncedAt = '',
+  syncWarning = '',
   hasMore,
   error,
   onSelectEvent,
   onLoadMore,
   onReload,
+  onSyncRefresh,
   onClearFilters,
 }) {
   const searchId = useId()
-  const hasFilters = Boolean(selectedSport || selectedStatus || searchInput)
+  const hasFilters = Boolean(
+    selectedSport || selectedLeague || selectedStatus || searchInput,
+  )
+  const syncedLabel = formatSyncedTime(lastSyncedAt)
+  const handleRefreshClick = onSyncRefresh || onReload
 
   return (
-    <section aria-labelledby="sports-heading" className="space-y-4">
+    <section
+      aria-labelledby="sports-heading"
+      className="scroll-mt-20 space-y-4"
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1
-            id="sports-heading"
-            className="text-xl font-bold tracking-tight text-text-primary sm:text-2xl"
-          >
-            Live Sports Events
-          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1
+              id="sports-heading"
+              className="text-xl font-bold tracking-tight text-text-primary sm:text-2xl"
+            >
+              Live Sports Events
+            </h1>
+            <span className="rounded-md border border-border bg-surface-elevated px-2 py-0.5 text-xs font-semibold text-text-secondary">
+              Next 24h
+            </span>
+          </div>
           <p className="text-sm text-text-secondary">
             {isLoading
-              ? 'Loading live and upcoming fixtures...'
-              : `${totalCount} ${totalCount === 1 ? 'match' : 'matches'} — select a game to choose a broadcast channel`}
+              ? 'Loading live and next-24h popular fixtures...'
+              : `${totalCount} ${totalCount === 1 ? 'match' : 'matches'} (live & next 24h) — select a game to choose a broadcast channel${
+                  syncedLabel ? ` • Synced ${syncedLabel}` : ''
+                }`}
           </p>
         </div>
 
@@ -93,14 +140,27 @@ export function SportsSection({
           )}
           <button
             type="button"
-            onClick={onReload}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-text-primary hover:bg-surface-elevated"
+            onClick={handleRefreshClick}
+            disabled={isRefreshingSync}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-text-primary hover:bg-surface-elevated disabled:opacity-60"
           >
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            Refresh
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${isRefreshingSync ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
+            {isRefreshingSync ? 'Syncing...' : 'Refresh Live'}
           </button>
         </div>
       </div>
+
+      {syncWarning && (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200"
+        >
+          {syncWarning}
+        </div>
+      )}
 
       {/* Match search & status filters */}
       <div className="flex flex-wrap items-center gap-3">
@@ -138,9 +198,9 @@ export function SportsSection({
           className="flex flex-wrap items-center gap-1.5"
         >
           {[
-            { value: '', label: 'Live & Upcoming' },
+            { value: '', label: 'Live & Next 24h' },
             { value: 'live', label: 'Live Now' },
-            { value: 'upcoming', label: 'Upcoming' },
+            { value: 'upcoming', label: 'Upcoming (24h)' },
           ].map((opt) => (
             <button
               key={opt.label}
@@ -159,7 +219,7 @@ export function SportsSection({
         </div>
       </div>
 
-      {/* Sport chips */}
+      {/* Sport & league chips */}
       {sports.length > 0 && (
         <div
           role="region"
@@ -191,6 +251,44 @@ export function SportsSection({
               }`}
             >
               {sportName}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {leagues.length > 0 && onSelectLeague && (
+        <div
+          role="region"
+          aria-label="League filters"
+          className="flex flex-wrap items-center gap-2"
+        >
+          <button
+            type="button"
+            onClick={() => onSelectLeague('')}
+            aria-pressed={selectedLeague === ''}
+            className={`min-h-7 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+              selectedLeague === ''
+                ? 'border-text-primary/40 bg-surface-elevated text-text-primary'
+                : 'border-border bg-surface text-text-secondary hover:text-text-primary'
+            }`}
+          >
+            All Leagues
+          </button>
+          {leagues.map((leagueName) => (
+            <button
+              key={leagueName}
+              type="button"
+              onClick={() =>
+                onSelectLeague(selectedLeague === leagueName ? '' : leagueName)
+              }
+              aria-pressed={selectedLeague === leagueName}
+              className={`min-h-7 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                selectedLeague === leagueName
+                  ? 'border-accent bg-accent/20 text-red-300'
+                  : 'border-border bg-surface text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              {leagueName}
             </button>
           ))}
         </div>
@@ -230,11 +328,11 @@ export function SportsSection({
         <div className="flex flex-col items-center justify-center rounded-2xl border border-border bg-surface px-6 py-12 text-center">
           <Trophy className="h-10 w-10 text-text-secondary" aria-hidden="true" />
           <h2 className="mt-4 text-base font-semibold text-text-primary">
-            No live or upcoming sports events found
+            No live or next-24h sports matches found
           </h2>
           <p className="mt-1.5 max-w-md text-sm text-text-secondary">
-            Try clearing your filters or run sync_sports_events on the Django
-            backend to pull current fixtures.
+            Click Refresh Live to fetch current fixtures from ESPN and
+            TheSportsDB, or clear active search filters.
           </p>
           {hasFilters ? (
             <button
@@ -247,10 +345,10 @@ export function SportsSection({
           ) : (
             <button
               type="button"
-              onClick={onReload}
+              onClick={handleRefreshClick}
               className="mt-5 inline-flex min-h-9 items-center rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-hover"
             >
-              Refresh
+              Refresh Live
             </button>
           )}
         </div>
@@ -259,8 +357,10 @@ export function SportsSection({
           <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
             {events.map((event) => {
               const isLive = event.status === 'live'
-              const timeLabel =
-                event.status_detail || formatStartTime(event.start_time)
+              const timeLabel = isLive
+                ? event.status_detail || 'LIVE'
+                : formatStartTime(event.start_time) || event.status_detail
+              const streamCount = event.channel_count || 0
               return (
                 <li key={event.id}>
                   <button
@@ -353,11 +453,22 @@ export function SportsSection({
                           ))}
                       </div>
 
-                      <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-red-400">
-                        <Tv className="h-3.5 w-3.5" aria-hidden="true" />
-                        {event.channel_count}{' '}
-                        {event.channel_count === 1 ? 'channel' : 'channels'}
-                      </span>
+                      {!isLive ? (
+                        <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-text-secondary">
+                          <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                          Starts later • No stream yet
+                        </span>
+                      ) : streamCount > 0 ? (
+                        <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-red-400">
+                          <Tv className="h-3.5 w-3.5" aria-hidden="true" />
+                          {streamCount} live {streamCount === 1 ? 'stream' : 'streams'}
+                        </span>
+                      ) : (
+                        <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-text-secondary">
+                          <Tv className="h-3.5 w-3.5" aria-hidden="true" />
+                          No live stream
+                        </span>
+                      )}
                     </div>
                   </button>
                 </li>

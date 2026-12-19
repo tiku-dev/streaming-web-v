@@ -287,8 +287,11 @@ export default function App() {
         {activeView === 'sports' && (
           <SportsSection
             sports={sportsCatalog.sports}
+            leagues={sportsCatalog.leagues}
             selectedSport={sportsCatalog.selectedSport}
             onSelectSport={sportsCatalog.setSelectedSport}
+            selectedLeague={sportsCatalog.selectedLeague}
+            onSelectLeague={sportsCatalog.setSelectedLeague}
             selectedStatus={sportsCatalog.selectedStatus}
             onSelectStatus={sportsCatalog.setSelectedStatus}
             searchInput={sportsCatalog.searchInput}
@@ -297,11 +300,15 @@ export default function App() {
             totalCount={sportsCatalog.totalCount}
             isLoading={sportsCatalog.isLoading}
             isLoadingMore={sportsCatalog.isLoadingMore}
+            isRefreshingSync={sportsCatalog.isRefreshingSync}
+            lastSyncedAt={sportsCatalog.lastSyncedAt}
+            syncWarning={sportsCatalog.syncWarning}
             hasMore={sportsCatalog.hasMore}
             error={sportsCatalog.error}
             onSelectEvent={openEventChannelPicker}
             onLoadMore={sportsCatalog.loadMore}
             onReload={sportsCatalog.reload}
+            onSyncRefresh={sportsCatalog.syncAndReload}
             onClearFilters={sportsCatalog.clearFilters}
           />
         )}

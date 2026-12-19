@@ -9,6 +9,7 @@ import {
   fetchSportEvents,
   normalizeBaseUrl,
   reportChannel,
+  triggerSportsSync,
 } from '../api/channelsApi'
 
 describe('channelsApi', () => {
@@ -90,17 +91,35 @@ describe('channelsApi', () => {
 
     const list = await fetchSportEvents('/api', {
       sport: 'Soccer',
+      league: 'La Liga',
       status: 'live',
       search: 'Real Madrid',
+      windowHours: 24,
     })
     expect(list.count).toBe(1)
     expect(fetchMock.mock.calls[0][0]).toContain('/api/sports/?')
     expect(fetchMock.mock.calls[0][0]).toContain('sport=Soccer')
+    expect(fetchMock.mock.calls[0][0]).toContain('league=La+Liga')
     expect(fetchMock.mock.calls[0][0]).toContain('status=live')
     expect(fetchMock.mock.calls[0][0]).toContain('search=Real+Madrid')
+    expect(fetchMock.mock.calls[0][0]).toContain('window_hours=24')
 
     const detail = await fetchSportEventDetail('/api', 10)
     expect(detail.channels).toHaveLength(2)
     expect(fetchMock.mock.calls[1][0]).toBe('/api/sports/10/')
+  })
+
+  it('triggers on-demand external sports sync via POST', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ synced: true, live_count: 1, upcoming_count: 4 }),
+        { status: 200 },
+      ),
+    )
+
+    const result = await triggerSportsSync('/api', { windowHours: 24 })
+    expect(result.synced).toBe(true)
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/sports/sync/?window_hours=24')
+    expect(fetchMock.mock.calls[0][1].method).toBe('POST')
   })
 })

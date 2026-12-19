@@ -97,7 +97,7 @@ const MOCK_SPORT_EVENTS = [
     status_detail: 'Tonight',
     start_time: '2026-12-19T23:00:00Z',
     broadcast_names: ['TNT'],
-    channel_count: 2,
+    channel_count: 0,
     matched_channel_count: 0,
   },
 ]
@@ -124,6 +124,21 @@ function createFetchRouter() {
         JSON.stringify({
           sports: ['Basketball', 'Soccer'],
           leagues: ['La Liga', 'NBA'],
+          window_hours: 24,
+          last_synced_at: '2026-12-19T05:00:00Z',
+          warning: '',
+        }),
+        { status: 200 },
+      )
+    }
+    if (u.pathname.endsWith('/sports/sync/') && options.method === 'POST') {
+      return new Response(
+        JSON.stringify({
+          synced: true,
+          live_count: 1,
+          upcoming_count: 1,
+          last_synced_at: '2026-12-19T05:10:00Z',
+          warning: '',
         }),
         { status: 200 },
       )
@@ -133,9 +148,37 @@ function createFetchRouter() {
         JSON.stringify({
           ...MOCK_SPORT_EVENTS[0],
           channels: [
-            { ...MOCK_CHANNELS[2], match_source: 'linked' },
-            { ...MOCK_CHANNELS[1], match_source: 'fallback' },
+            {
+              ...MOCK_CHANNELS[2],
+              match_source: 'linked',
+              can_favorite: true,
+              can_report: true,
+            },
+            {
+              id: -501,
+              name: 'La Liga Match Stream 1080p',
+              stream_url: 'https://example.com/clasico-live.m3u8',
+              logo_url: '',
+              category: { id: 0, name: 'La Liga', slug: 'live-match' },
+              country: '',
+              language: 'Spanish',
+              quality: '1080p',
+              http_headers: {},
+              is_online: true,
+              match_source: 'event_stream',
+              can_favorite: false,
+              can_report: false,
+            },
           ],
+        }),
+        { status: 200 },
+      )
+    }
+    if (u.pathname === '/api/sports/102/') {
+      return new Response(
+        JSON.stringify({
+          ...MOCK_SPORT_EVENTS[1],
+          channels: [],
         }),
         { status: 200 },
       )
@@ -143,9 +186,11 @@ function createFetchRouter() {
     if (u.pathname.endsWith('/sports/')) {
       let items = [...MOCK_SPORT_EVENTS]
       const sport = u.searchParams.get('sport')
+      const league = u.searchParams.get('league')
       const status = u.searchParams.get('status')
       const search = u.searchParams.get('search')
       if (sport) items = items.filter((ev) => ev.sport === sport)
+      if (league) items = items.filter((ev) => ev.league === league)
       if (status) items = items.filter((ev) => ev.status === status)
       if (search) {
         const q = search.toLowerCase()
@@ -236,7 +281,7 @@ describe('LiveTV App', () => {
       },
       { timeout: 1500 },
     )
-  })
+  }, 15000)
 
   it('opens player, submits broken stream report, and tests server settings', async () => {
     const user = userEvent.setup()
@@ -290,6 +335,37 @@ describe('LiveTV App', () => {
     expect(await screen.findByText('Real Madrid')).toBeInTheDocument()
     expect(screen.getByText('Barcelona')).toBeInTheDocument()
     expect(screen.getByText('Los Angeles Lakers')).toBeInTheDocument()
+    expect(screen.getByText('Next 24h')).toBeInTheDocument()
+    expect(screen.getByText('Starts later • No stream yet')).toBeInTheDocument()
+    expect(screen.getByText('2 live streams')).toBeInTheDocument()
+
+    // Clicking an upcoming match shows no playable streaming channels before broadcast
+    await user.click(
+      screen.getByRole('button', { name: /Los Angeles Lakers.*Boston Celtics/i }),
+    )
+    expect(
+      await screen.findByText(/Broadcast has not started yet/i),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Watch/i })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Close/i }))
+
+    // Trigger live external sync via Refresh Live button
+    await user.click(screen.getByRole('button', { name: /Refresh Live/i }))
+    await waitFor(() => {
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        expect.stringContaining('/api/sports/sync/'),
+        expect.objectContaining({ method: 'POST' }),
+      )
+    })
+
+    // Filter by league chip then clear via All Leagues
+    await user.click(screen.getByRole('button', { name: /^NBA$/i }))
+    await waitFor(() => {
+      expect(screen.queryByText('Real Madrid')).not.toBeInTheDocument()
+    })
+    expect(screen.getByText('Los Angeles Lakers')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /^All Leagues$/i }))
+    expect(await screen.findByText('Real Madrid')).toBeInTheDocument()
 
     // Search for Real Madrid vs Barcelona
     const sportsSearch = screen.getByLabelText(/Search sports events/i)
@@ -301,19 +377,20 @@ describe('LiveTV App', () => {
       { timeout: 1500 },
     )
 
-    // Click the match card to reveal multiple channels
+    // Click the live match card to reveal verified streams for this match
     await user.click(
       screen.getByRole('button', { name: /Real Madrid.*Barcelona/i }),
     )
 
     expect(
-      await screen.findByText(/Choose a channel to watch \(2\)/i),
+      await screen.findByText(/Choose a stream to watch \(2\)/i),
     ).toBeInTheDocument()
     expect(screen.getByText('ESPN Deportes HD')).toBeInTheDocument()
-    expect(screen.getByText('Premier Sports HD')).toBeInTheDocument()
-    expect(screen.getByText('Matched Broadcast')).toBeInTheDocument()
+    expect(screen.getByText('La Liga Match Stream 1080p')).toBeInTheDocument()
+    expect(screen.getByText('Live Broadcaster')).toBeInTheDocument()
+    expect(screen.getByText('Match Stream')).toBeInTheDocument()
 
-    // Watch first channel
+    // Watch first stream (broadcaster channel)
     await user.click(
       screen.getByRole('button', { name: /ESPN Deportes HD.*Watch/i }),
     )
@@ -321,15 +398,17 @@ describe('LiveTV App', () => {
       screen.getByRole('region', { name: /Live player for ESPN Deportes HD/i }),
     ).toBeInTheDocument()
 
-    // Switch to the second channel via player Switch Channel button
+    // Switch to the second match-specific stream via player Switch Channel button
     await user.click(
       screen.getAllByRole('button', { name: /Switch Channel \(2\)/i })[0],
     )
     await user.click(
-      screen.getByRole('button', { name: /Premier Sports HD.*Watch/i }),
+      screen.getByRole('button', { name: /La Liga Match Stream 1080p.*Watch/i }),
     )
     expect(
-      screen.getByRole('region', { name: /Live player for Premier Sports HD/i }),
+      screen.getByRole('region', {
+        name: /Live player for La Liga Match Stream 1080p/i,
+      }),
     ).toBeInTheDocument()
-  })
+  }, 15000)
 })

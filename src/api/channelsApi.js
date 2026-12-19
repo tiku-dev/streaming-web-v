@@ -147,22 +147,38 @@ export function reportChannel(
   })
 }
 
-export async function fetchSportsFilters(baseUrl, signal) {
-  const data = await requestJson(baseUrl, '/sports/filters/', { signal })
+export async function fetchSportsFilters(baseUrl, signal, { windowHours = 24 } = {}) {
+  const params = new URLSearchParams({ window_hours: String(windowHours) })
+  const data = await requestJson(baseUrl, `/sports/filters/?${params.toString()}`, {
+    signal,
+  })
   return {
     sports: Array.isArray(data?.sports) ? data.sports : [],
     leagues: Array.isArray(data?.leagues) ? data.leagues : [],
+    windowHours: data?.window_hours ?? windowHours,
+    lastSyncedAt: data?.last_synced_at || '',
+    warning: data?.warning || '',
+    onlineSportsChannels: data?.online_sports_channels ?? 0,
   }
 }
 
 export function fetchSportEvents(
   baseUrl,
-  { page = 1, pageSize = 30, sport, league, status, search } = {},
+  {
+    page = 1,
+    pageSize = 30,
+    sport,
+    league,
+    status,
+    search,
+    windowHours = 24,
+  } = {},
   signal,
 ) {
   const params = new URLSearchParams({
     page: String(page),
     page_size: String(pageSize),
+    window_hours: String(windowHours),
   })
   if (sport) {
     params.set('sport', sport)
@@ -177,6 +193,15 @@ export function fetchSportEvents(
     params.set('search', search.trim())
   }
   return requestJson(baseUrl, `/sports/?${params.toString()}`, { signal })
+}
+
+export function triggerSportsSync(baseUrl, { windowHours = 24 } = {}, signal) {
+  const params = new URLSearchParams({ window_hours: String(windowHours) })
+  return requestJson(baseUrl, `/sports/sync/?${params.toString()}`, {
+    method: 'POST',
+    signal,
+    timeoutMs: 25000,
+  })
 }
 
 export function fetchSportEventDetail(baseUrl, eventId, signal) {

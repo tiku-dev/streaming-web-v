@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useState } from 'react'
 
-import { fetchSportEvents, fetchSportsFilters } from '../api/channelsApi'
+import {
+  fetchSportEvents,
+  fetchSportsFilters,
+  triggerSportsSync,
+} from '../api/channelsApi'
 import { useDebouncedValue } from './useDebouncedValue'
 
 export function useSportsEvents(baseUrl) {
   const [sports, setSports] = useState([])
   const [leagues, setLeagues] = useState([])
   const [selectedSport, setSelectedSport] = useState('')
+  const [selectedLeague, setSelectedLeague] = useState('')
   const [selectedStatus, setSelectedStatus] = useState('')
   const [searchInput, setSearchInput] = useState('')
   const debouncedSearch = useDebouncedValue(searchInput, 350)
@@ -17,6 +22,9 @@ export function useSportsEvents(baseUrl) {
   const [hasMore, setHasMore] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [isLoadingMore, setIsLoadingMore] = useState(false)
+  const [isRefreshingSync, setIsRefreshingSync] = useState(false)
+  const [lastSyncedAt, setLastSyncedAt] = useState('')
+  const [syncWarning, setSyncWarning] = useState('')
   const [error, setError] = useState(null)
   const [reloadToken, setReloadToken] = useState(0)
 
@@ -26,10 +34,16 @@ export function useSportsEvents(baseUrl) {
 
     async function loadFilters() {
       try {
-        const data = await fetchSportsFilters(baseUrl, controller.signal)
+        const data = await fetchSportsFilters(baseUrl, controller.signal, {
+          windowHours: 24,
+        })
         if (!active) return
         setSports(data.sports)
         setLeagues(data.leagues)
+        if (data.lastSyncedAt) {
+          setLastSyncedAt(data.lastSyncedAt)
+        }
+        setSyncWarning(data.warning || '')
       } catch (err) {
         if (!active || err?.name === 'AbortError') return
       }
@@ -59,8 +73,10 @@ export function useSportsEvents(baseUrl) {
             page: 1,
             pageSize: 30,
             sport: selectedSport,
+            league: selectedLeague,
             status: selectedStatus,
             search: debouncedSearch,
+            windowHours: 24,
           },
           controller.signal,
         )
@@ -82,7 +98,14 @@ export function useSportsEvents(baseUrl) {
       active = false
       controller.abort()
     }
-  }, [baseUrl, selectedSport, selectedStatus, debouncedSearch, reloadToken])
+  }, [
+    baseUrl,
+    selectedSport,
+    selectedLeague,
+    selectedStatus,
+    debouncedSearch,
+    reloadToken,
+  ])
 
   const loadMore = useCallback(async () => {
     if (isLoading || isLoadingMore || !hasMore) return
@@ -94,8 +117,10 @@ export function useSportsEvents(baseUrl) {
         page: nextPage,
         pageSize: 30,
         sport: selectedSport,
+        league: selectedLeague,
         status: selectedStatus,
         search: debouncedSearch,
+        windowHours: 24,
       })
       setEvents((prev) => [
         ...prev,
@@ -116,6 +141,7 @@ export function useSportsEvents(baseUrl) {
     hasMore,
     isLoading,
     isLoadingMore,
+    selectedLeague,
     selectedSport,
     selectedStatus,
   ])
@@ -124,8 +150,31 @@ export function useSportsEvents(baseUrl) {
     setReloadToken((n) => n + 1)
   }, [])
 
+  const syncAndReload = useCallback(async () => {
+    if (isRefreshingSync) return
+    setIsRefreshingSync(true)
+    setSyncWarning('')
+    try {
+      const res = await triggerSportsSync(baseUrl, { windowHours: 24 })
+      if (res?.last_synced_at) {
+        setLastSyncedAt(res.last_synced_at)
+      }
+      if (res?.warning) {
+        setSyncWarning(res.warning)
+      }
+    } catch (err) {
+      setSyncWarning(
+        err?.message || 'Unable to sync external sports schedules right now.',
+      )
+    } finally {
+      setIsRefreshingSync(false)
+      setReloadToken((n) => n + 1)
+    }
+  }, [baseUrl, isRefreshingSync])
+
   const clearFilters = useCallback(() => {
     setSelectedSport('')
+    setSelectedLeague('')
     setSelectedStatus('')
     setSearchInput('')
   }, [])
@@ -135,6 +184,8 @@ export function useSportsEvents(baseUrl) {
     leagues,
     selectedSport,
     setSelectedSport,
+    selectedLeague,
+    setSelectedLeague,
     selectedStatus,
     setSelectedStatus,
     searchInput,
@@ -144,9 +195,13 @@ export function useSportsEvents(baseUrl) {
     hasMore,
     isLoading,
     isLoadingMore,
+    isRefreshingSync,
+    lastSyncedAt,
+    syncWarning,
     error,
     loadMore,
     reload,
+    syncAndReload,
     clearFilters,
   }
 }
